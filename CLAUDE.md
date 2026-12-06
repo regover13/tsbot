@@ -301,6 +301,19 @@ echo "$GH_TOKEN" | sudo env SSH_ORIGINAL_COMMAND=<40-stelliger-sha> /opt/tsbot/d
 
 Derselbe Weg, den auch GitHub geht — nur ohne SSH davor.
 
+### Für Sicherheitsupdates der Basis neu bauen
+
+**Ein leerer Commit genügt nicht.** Die apt-Schicht kommt aus dem GHA-Cache, solange sich
+`python:3.11-slim` nicht geändert hat. Am 2026-12-06 lief so ein Neubau grün durch, und
+`ffmpeg` blieb trotzdem auf 7.1.5 (`#11 CACHED` im Log). Die früheren leeren Commits wirkten
+nur, weil zufällig auch das Basisimage neu war. Richtig ist ein Lauf ohne Cache:
+
+```bash
+gh workflow run deploy.yml -f ohne_cache=true
+```
+
+Gegenprobe danach: `docker exec tsbot-tsbot-api-1 dpkg-query -W ffmpeg libssl3t64`.
+
 ---
 
 ## Hinweise für Claude

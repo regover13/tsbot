@@ -3,6 +3,16 @@ name: Build & Deploy
 on:
   push:
     branches: [master]
+  # Von Hand mit ohne_cache=true: baut jede Schicht neu und holt damit die
+  # aktuellen Debian-Pakete. Ein leerer Commit reicht dafuer NICHT -- die
+  # apt-Schicht kommt sonst unveraendert aus dem GHA-Cache, solange sich das
+  # Basisimage nicht geaendert hat (gemessen 2026-12-06: ffmpeg blieb 7.1.5).
+  workflow_dispatch:
+    inputs:
+      ohne_cache:
+        description: "Ohne Build-Cache bauen (fuer Sicherheitsupdates der Basis)"
+        type: boolean
+        default: false
 
 env:
   REGISTRY: ghcr.io
@@ -38,6 +48,8 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          no-cache: ${{ inputs.ohne_cache == true }}
+          pull: ${{ inputs.ohne_cache == true }}
 
       - name: Auf den VPS ausrollen
         if: success()
