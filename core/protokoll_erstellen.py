@@ -19,6 +19,17 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 
 
+# Ab dieser Transkriptlänge wird pro Agenda-Punkt zerlegt (siehe ki_zuordnung).
+ZWEI_PASS_AB_ZEICHEN = 600_000
+
+
+def _antwort_text(message) -> str:
+    """Text der Claude-Antwort. Neuere Modelle (z. B. Opus 5.5) liefern vor dem Text
+    einen Thinking-Block – content[0] ist dann kein Text-Block."""
+    return "".join(getattr(b, "text", "") for b in message.content
+                   if getattr(b, "type", "") == "text").strip()
+
+
 # ── Deutsche ICAO-Codes (Quelle: Wikipedia, vollständig) ──────
 ICAO_DE = {
     "EDAB": "Bautzen", "EDAC": "Altenburg", "EDAD": "Dessau", "EDAE": "Eisenhüttenstadt",
@@ -289,7 +300,7 @@ def extrahiere_teilnehmer(png_pfade: list, api_key: str, modell: str) -> list:
 
         message = client.messages.create(
             model=modell,
-            max_tokens=1024,
+            max_tokens=4096,
             messages=[{
                 "role": "user",
                 "content": [
@@ -324,7 +335,7 @@ Format:
             }]
         )
 
-        antwort = message.content[0].text.strip()
+        antwort = _antwort_text(message)
         json_match = re.search(r'\[.*\]', antwort, re.DOTALL)
         if json_match:
             try:
@@ -463,7 +474,11 @@ Hinweise:
 - NAMEN: Wenn ein Sprecher im Transkript von anderen namentlich angesprochen wird oder sich selbst vorstellt, gleiche den Namen mit der Teilnehmerliste ab und verwende immer den vollständigen Namen. Schreibe nur dann 'ein Mitglied', wenn der Sprecher absolut nicht identifizierbar ist."""
 
     # ── Zweistufiger Modus für lange Transkripte ─────────────────
-    if len(transkript_text) > 80_000 and len(agenda) > 1:
+    # Zerlegt wird nur noch bei sehr langen Transkripten. Bis 2026-12 lag die Grenze bei
+    # 80.000 Zeichen; die Einzelstücke kannten einander nicht, durch den Puffer
+    # überlappten sie, und es entstanden Dopplungen und falsch geratene Namen.
+    # Aktuelle Modelle verarbeiten ein ganzes Meeting (~100.000 Zeichen) in einem Durchgang.
+    if len(transkript_text) > ZWEI_PASS_AB_ZEICHEN and len(agenda) > 1:
         print(f"Transkript lang ({len(transkript_text):,} Zeichen) → zweistufige Verarbeitung.")
         uebergaenge = ki_segment_timestamps(transkript_text, agenda, api_key, modell)
         if uebergaenge and len(uebergaenge) >= len(agenda) - 1:
@@ -497,11 +512,11 @@ Hinweise:
     client = anthropic.Anthropic(api_key=api_key)
     message = client.messages.create(
         model=modell,
-        max_tokens=8192,
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}]
     )
 
-    antwort = message.content[0].text.strip()
+    antwort = _antwort_text(message)
     # Markdown-Code-Blöcke entfernen (```json ... ``` oder ``` ... ```)
     antwort = re.sub(r'^```(?:json)?\s*', '', antwort)
     antwort = re.sub(r'\s*```$', '', antwort).strip()
@@ -557,10 +572,10 @@ def ki_segment_timestamps(transkript_text: str, agenda: list,
     )
     client = anthropic.Anthropic(api_key=api_key)
     msg = client.messages.create(
-        model=modell, max_tokens=512,
+        model=modell, max_tokens=4096,
         messages=[{"role": "user", "content": prompt}]
     )
-    antwort = msg.content[0].text.strip()
+    antwort = _antwort_text(msg)
     antwort = re.sub(r'^```(?:json)?\s*', '', antwort)
     antwort = re.sub(r'\s*```$', '', antwort).strip()
     try:
@@ -780,7 +795,10 @@ def erstelle_protokoll(transkript_pfad: str, thema: str,
             if eintrag.get("details"):
                 for d in eintrag["details"]:
                     d_clean = re.sub(r'^[•\-–—]\s*', '', d.strip())
-                    if d_clean.rstrip().endswith(':'):
+                    ist_ueberschrift = d_clean.startswith('#')
+                    if ist_ueberschrift:
+                        d_clean = d_clean.lstrip('#').strip()
+                    if ist_ueberschrift or d_clean.rstrip().endswith(':'):
                         # Unterüberschrift (Heading 3 – nicht im TOC wegen "1-2"-Begrenzung)
                         h3 = doc.add_heading(d_clean, level=3)
                         h3.runs[0].font.color.rgb = RGBColor(0x2D, 0x3A, 0x4A)

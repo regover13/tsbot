@@ -117,10 +117,12 @@ Der TS3-Client (`ts3client_linux_amd64`) läuft **headless auf dem Host** (Xvfb 
 ## Protokollerstellung (`core/protokoll_erstellen.py`)
 
 - Claude-Modell: aus `CLAUDE_MODEL` Env-Variable (Fallback: `claude-sonnet-4-5-20250929`)
-- Max Tokens: 8192, Temperature: 0.3
+- Max Tokens: 16000 (Denken zählt mit), Antworttext über `_antwort_text()` – Opus 5.5 liefert vor dem Text einen Thinking-Block, `content[0].text` wirft dann `AttributeError`
+- details-Einträge mit führendem `#` oder Endung `:` werden zu Zwischenüberschriften (Heading 3)
+- Extra-Instruktionen: knappe Fassung ist seit 2026-12-07 Standard, die ausführliche liegt als `data/extra_instruktionen_ausfuehrlich.txt` auf dem Server
 - Prompt enthält: Datum, Teilnehmer-Block, Agenda, annotiertes Transkript, Kanalwechsel-Events, Extra-Instruktionen
 - Claude gibt strukturiertes JSON zurück: `agenda_punkte[]` mit `zusammenfassung`, `details[]`, `beschluesse[]`, `zeitraum`
-- **Zwei-Pass** bei Transkripten >80.000 Zeichen: Pass 1 (`ki_segment_timestamps()`) lässt Claude die Zeitstempel der Agenda-Punkte bestimmen; Pass 2 verarbeitet jeden Punkt mit fokussiertem Transkript-Ausschnitt via `_schneide_transkript(transkript, start_ts, end_ts, puffer_min=2)` — spart Tokens, ermöglicht lange Meetings ohne Kürzung
+- **Zwei-Pass** nur bei Transkripten >600.000 Zeichen (`ZWEI_PASS_AB_ZEICHEN`; bis 2026-12-07 schon ab 80.000 – die überlappenden Einzelstücke ohne gemeinsamen Kontext erzeugten Dopplungen und falsch geratene Namen): Pass 1 (`ki_segment_timestamps()`) lässt Claude die Zeitstempel der Agenda-Punkte bestimmen; Pass 2 verarbeitet jeden Punkt mit fokussiertem Transkript-Ausschnitt via `_schneide_transkript(transkript, start_ts, end_ts, puffer_min=2)` — spart Tokens, ermöglicht lange Meetings ohne Kürzung
 - Timestamp-Regex in `lese_transkript()` und beiden Sprecher-Annotation-Funktionen: `\d+` (nicht `\d{2}`) — Meetings >99 Minuten werden vollständig verarbeitet
 - Word-Dokument: Inhaltsverzeichnis (Word TOC-Feld), Metadaten-Tabelle, Teilnehmertabelle, Kanalwechsel-Hinweis, Agenda-Struktur, Protokoll-Abschnitte
 - Kanalwechsel im Protokoll: Bullet-Liste vor dem TOC + Zeitangabe (`14:32 Uhr: Kanal A → Kanal B`)
